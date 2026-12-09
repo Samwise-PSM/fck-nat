@@ -1,0 +1,99 @@
+name: Samwise AMI Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      min_kernel:
+        description: "Minimum kernel version required"
+        required: false
+        default: "6.12.115-140.213.amzn2023"
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: samwise-ami-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: ami-build
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_BUILD_ROLE_ARN }}
+          aws-region: us-east-1
+          role-duration-seconds: 7200
+
+      - name: Setup Packer
+        uses: hashicorp/setup-packer@v3
+
+      - name: Install fpm
+        run: sudo apt-get update && sudo apt-get install -y ruby ruby-dev rpm && sudo gem install --no-document fpm
+
+      - name: Packer Init
+        run: packer init packer/fck-nat.pkr.hcl
+
+      - name: Build
+        run: set -o pipefail; make samwise-arm64 2>&1 | tee build.log
+
+      - name: Check kernel
+        id: kernel
+        env:
+          MIN_KERNEL: ${{ inputs.min_kernel }}
+        run: |
+          KERNEL=$(grep '^KERNEL=' build.log | tail -n 1 | cut -d= -f2-)
+          if [ -z "$KERNEL" ]; then
+            echo "No KERNEL= line found in build.log" >&2
+            exit 1
+          fi
+          echo "kernel=$KERNEL" >> "$GITHUB_OUTPUT"
+          echo "Checking kernel $KERNEL against minimum $MIN_KERNEL"
+          LOWEST=$(printf '%s\n%s\n' "$KERNEL" "$MIN_KERNEL" | sort -V | head -n 1)
+          if [ "$LOWEST" = "$KERNEL" ] && [ "$KERNEL" != "$MIN_KERNEL" ]; then
+            echo "Kernel $KERNEL is below minimum $MIN_KERNEL" >&2
+            exit 1
+          fi
+
+      - name: Look up images
+        id: images
+        run: |
+          EAST=$(aws ec2 describe-images --owners self --filters Name=name,Values='samwise-fck-nat-*' Name=architecture,Values=arm64 --region us-east-1 --query 'sort_by(Images,&CreationDate)[-1].[ImageId,Name]' --output text)
+          WEST=$(aws ec2 describe-images --owners self --filters Name=name,Values='samwise-fck-nat-*' Name=architecture,Values=arm64 --region us-west-2 --query 'sort_by(Images,&CreationDate)[-1].[ImageId,Name]' --output text)
+          echo "east=$EAST" >> "$GITHUB_OUTPUT"
+          echo "west=$WEST" >> "$GITHUB_OUTPUT"
+
+      - name: Summary
+        env:
+          KERNEL: ${{ steps.kernel.outputs.kernel }}
+          EAST: ${{ steps.images.outputs.east }}
+          WEST: ${{ steps.images.outputs.west }}
+        run: |
+          EAST_ID=$(echo "$EAST" | awk '{print $1}')
+          EAST_NAME=$(echo "$EAST" | awk '{print $2}')
+          WEST_ID=$(echo "$WEST" | awk '{print $1}')
+          WEST_NAME=$(echo "$WEST" | awk '{print $2}')
+          {
+            echo "## Samwise fck-nat AMI"
+            echo ""
+            echo "- Image: \`$EAST_NAME\`"
+            echo "- Kernel: \`$KERNEL\`"
+            echo "- us-east-1: \`$EAST_ID\` ($EAST_NAME)"
+            echo "- us-west-2: \`$WEST_ID\` ($WEST_NAME)"
+            echo ""
+            echo "Paste into \`sst.config.ts\`:"
+            echo ""
+            echo '```ts'
+            echo "// PROD, STAGING and default (previews) - us-east-1"
+            echo "natAmi: '$EAST_ID',"
+            echo ""
+            echo "// RECOVERY - us-west-2"
+            echo "natAmi: '$WEST_ID',"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

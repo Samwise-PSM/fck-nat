@@ -62,6 +62,22 @@ variable "region" {
   default = "us-west-2"
 }
 
+variable "vpc_filter" {
+  type = object({
+    filters = map(string)
+  })
+  default = null
+}
+
+variable "subnet_filter" {
+  type = object({
+    filters   = map(string)
+    most_free = bool
+    random    = bool
+  })
+  default = null
+}
+
 variable "base_image_name" {
   default = "*al2023-ami-minimal-*-kernel-6.12-*"
 }
@@ -122,6 +138,20 @@ source "amazon-ebs" "fck-nat" {
   ssh_username              = local.common_source.ssh_username
   ssh_clear_authorized_keys = local.common_source.ssh_clear_authorized_keys
   temporary_key_pair_type   = local.common_source.temporary_key_pair_type
+  dynamic "vpc_filter" {
+    for_each = var.vpc_filter != null ? [var.vpc_filter] : []
+    content {
+      filters = vpc_filter.value.filters
+    }
+  }
+  dynamic "subnet_filter" {
+    for_each = var.subnet_filter != null ? [var.subnet_filter] : []
+    content {
+      filters   = subnet_filter.value.filters
+      most_free = subnet_filter.value.most_free
+      random    = subnet_filter.value.random
+    }
+  }
   dynamic "launch_block_device_mappings" {
     for_each = [local.launch_block_device_mapping]
     content {
@@ -152,6 +182,20 @@ source "amazon-ebs" "fck-nat-nat64" {
   ssh_username              = local.common_source.ssh_username
   ssh_clear_authorized_keys = local.common_source.ssh_clear_authorized_keys
   temporary_key_pair_type   = local.common_source.temporary_key_pair_type
+  dynamic "vpc_filter" {
+    for_each = var.vpc_filter != null ? [var.vpc_filter] : []
+    content {
+      filters = vpc_filter.value.filters
+    }
+  }
+  dynamic "subnet_filter" {
+    for_each = var.subnet_filter != null ? [var.subnet_filter] : []
+    content {
+      filters   = subnet_filter.value.filters
+      most_free = subnet_filter.value.most_free
+      random    = subnet_filter.value.random
+    }
+  }
   dynamic "launch_block_device_mappings" {
     for_each = [local.launch_block_device_mapping]
     content {
@@ -225,6 +269,13 @@ build {
       "sudo dnf install -y kpatch-runtime",
       "sudo dnf update kpatch-runtime",
       "sudo systemctl enable kpatch.service && sudo systemctl start kpatch.service",
+    ]
+  }
+
+  provisioner "shell" {
+    inline = [
+      "echo KERNEL=$(uname -r)",
+      "systemctl is-enabled fck-nat",
     ]
   }
 }

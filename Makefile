@@ -15,6 +15,9 @@ package-rpm: ensure-build
 al2023-ami-arm64: package-rpm
 	packer build -only=fck-nat.amazon-ebs.fck-nat -var 'version=$(VERSION)' -var-file="packer/fck-nat-arm64.pkrvars.hcl" -var-file="packer/fck-nat-al2023.pkrvars.hcl" $(regions_file) packer/fck-nat.pkr.hcl
 
+samwise-arm64: package-rpm
+	packer build -only=fck-nat.amazon-ebs.fck-nat -var 'version=$(VERSION)' -var-file="packer/fck-nat-arm64.pkrvars.hcl" -var-file="packer/fck-nat-al2023.pkrvars.hcl" -var-file="packer/samwise.pkrvars.hcl" packer/fck-nat.pkr.hcl
+
 al2023-ami-nat64-arm64: package-rpm
 	packer build -only=fck-nat.amazon-ebs.fck-nat-nat64 -var 'version=$(VERSION)' -var-file="packer/fck-nat-arm64.pkrvars.hcl" -var-file="packer/fck-nat-al2023.pkrvars.hcl" $(regions_file) packer/fck-nat.pkr.hcl
 
