@@ -48,7 +48,8 @@ jobs:
         env:
           MIN_KERNEL: ${{ inputs.min_kernel }}
         run: |
-          KERNEL=$(grep '^KERNEL=' build.log | tail -n 1 | cut -d= -f2-)
+          KERNEL=$(grep -o 'KERNEL=[^[:space:]]*' build.log | tail -n 1 | cut -d= -f2-)
+          KERNEL=${KERNEL%.aarch64}
           if [ -z "$KERNEL" ]; then
             echo "No KERNEL= line found in build.log" >&2
             exit 1
