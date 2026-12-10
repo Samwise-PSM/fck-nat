@@ -12,7 +12,13 @@ jobs:
     runs-on: ubuntu-latest
     environment: ami-build
     steps:
-      - name: Debug OIDC
-        uses: github/actions-oidc-debugger@main
-        with:
-          audience: sts.amazonaws.com
+      - name: Print OIDC claims
+        run: |
+          token=$(python3 - <<'PY'
+          import json, os, urllib.request
+          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=sts.amazonaws.com"
+          req = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+          print(json.load(urllib.request.urlopen(req))["value"])
+          PY
+          )
+          echo "$token" | cut -d. -f2 | python3 -c "import sys,base64,json; s=sys.stdin.read().strip(); s += '=' * (-len(s) % 4); print(json.dumps(json.loads(base64.urlsafe_b64decode(s)), indent=2))"
